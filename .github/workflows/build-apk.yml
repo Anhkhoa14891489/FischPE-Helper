@@ -1,15 +1,17 @@
+
 name: Build FischPE Control Agent APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'FischPE_ControlAgent_v0.5_source.zip'
+      - '*.zip'
       - '.github/workflows/build-apk.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -20,21 +22,62 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.9
+      - name: Prepare v0.6 source
+        shell: bash
+        run: |
+          set -e
+          mkdir -p /tmp/fischpe
+          ZIP="$(find . -maxdepth 1 -type f \
+            -name 'FischPE_ControlAgent_v0.6*.zip' \
+            ! -name '*source_FIXED.zip' -print -quit)"
+
+          if [ -z "$ZIP" ]; then
+            ZIP="$(find . -maxdepth 1 -type f \
+              -name 'FischPE_ControlAgent_v0.6_source_FIXED.zip' \
+              -print -quit)"
+          fi
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: Cannot find a v0.6 ZIP in repository."
+            exit 1
+          fi
+
+          unzip -o "$ZIP" -d /tmp/fischpe
+
+          SOURCE="$(find /tmp/fischpe -type f \
+            -name 'settings.gradle.kts' -print -quit)"
+
+          if [ -z "$SOURCE" ]; then
+            NESTED="$(find /tmp/fischpe -type f \
+              -name 'FischPE_ControlAgent_v0.6_source_FIXED.zip' \
+              -print -quit)"
+            if [ -n "$NESTED" ]; then
+              unzip -o "$NESTED" -d /tmp/fischpe
+            fi
+            SOURCE="$(find /tmp/fischpe -type f \
+              -name 'settings.gradle.kts' -print -quit)"
+          fi
+
+          if [ -z "$SOURCE" ]; then
+            echo "ERROR: Cannot locate Android Gradle project."
+            find /tmp/fischpe -maxdepth 4 -type f
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$SOURCE")" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Extract source ZIP
-        run: unzip -q FischPE_ControlAgent_v0.5_source.zip -d source
-
       - name: Build debug APK
-        working-directory: source/FischPE_ControlAgent_v0.5
-        run: gradle assembleDebug
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: FischPE-ControlAgent-debug-apk
-          path: source/FischPE_ControlAgent_v0.5/app/build/outputs/apk/debug/app-debug.apk
+          name: FischPE-ControlAgent-v0.6-debug
+          path: /tmp/fischpe/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
